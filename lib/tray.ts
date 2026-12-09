@@ -1,15 +1,15 @@
 import type { Row } from "@/lib/merchant";
 
 /**
- * Cabeçalho do modelo de importação da Tray.
- * Fonte: app/csv-template/modelo.xlsx (aba "Worksheet", linha 1).
+ * Cabeçalho do modelo de importação da Tray, na ordem definida pelo usuário:
+ * Código do produto (ID), Nome do produto, Data inicial promoção,
+ * Data final promoção, Preço com promoção, Preço de venda em reais.
  */
 export const TRAY_HEADERS = [
   "Código do produto (ID)",
-  "Referência (código fornecedor)",
   "Nome do produto",
-  "Data final promoção",
   "Data inicial promoção",
+  "Data final promoção",
   "Preço com promoção",
   "Preço de venda em reais",
 ] as const;
@@ -17,8 +17,6 @@ export const TRAY_HEADERS = [
 export type TrayLine = {
   /** ID numérico do produto na Tray. */
   codigo: string;
-  /** Código do fornecedor. O relatório do Google não traz esse dado. */
-  referencia: string;
   nome: string;
   /** Preço atual na loja (para conferência na aprovação). */
   precoAtual: number;
@@ -28,11 +26,17 @@ export type TrayLine = {
   itens: number;
   /** true quando o ID do Google é de uma variação (ex.: pt~BR~667-365). */
   variacao: boolean;
-  /** Data inicial da promoção (opcional). */
+  /** Data inicial da promoção no formato ISO (yyyy-mm-dd) ou null. */
   dataInicioPromocao: string | null;
-  /** Data final da promoção (opcional). */
+  /** Data final da promoção no formato ISO (yyyy-mm-dd) ou null. */
   dataFimPromocao: string | null;
-  /** Preço com promoção (opcional). Quando definido, substitui o preço sugerido na coluna "Preço com promoção". */
+  /**
+   * true quando a linha será exportada como promoção: a coluna
+   * "Preço de venda em reais" mantém o preço original do Google e a coluna
+   * "Preço com promoção" recebe o preço sugerido.
+   */
+  promocao: boolean;
+  /** Valor gravado na coluna "Preço com promoção" (null quando não há promoção). */
   precoPromocao: number | null;
 };
 
@@ -93,7 +97,12 @@ const commonTitle = (titles: string[]) => {
 export function buildTrayLines(
   rows: Row[],
   discountPct: number,
-  options: { naoAumentar?: boolean; dataInicioPromocao?: string; dataFimPromocao?: string; precoPromocao?: number } = {}
+  options: {
+    naoAumentar?: boolean;
+    promocao?: boolean;
+    dataInicioPromocao?: string;
+    dataFimPromocao?: string;
+  } = {}
 ): TrayLine[] {
   const pct = clampDiscount(discountPct);
   const groups = new Map<
@@ -141,21 +150,26 @@ export function buildTrayLines(
   }
 
   const result = Array.from(groups.entries()).map(([codigo, group]) => {
-    const precoPromocao = options.precoPromocao ?? null;
-    const dataInicio = options.dataInicioPromocao ?? null;
-    const dataFim = options.dataFimPromocao ?? null;
+    const precoSugerido = roundMoney(group.precoSugerido);
+    const precoAtual = roundMoney(group.precoAtual);
+    // Só gera promoção quando o preço sugerido é realmente menor que o preço
+    // de venda atual; caso contrário a Tray recusaria a promoção.
+    const promocao =
+      options.promocao === true && precoSugerido < precoAtual;
+    const dataInicio = promocao ? options.dataInicioPromocao ?? null : null;
+    const dataFim = promocao ? options.dataFimPromocao ?? null : null;
 
     return {
       codigo,
-      referencia: "",
       nome: commonTitle(group.titles),
-      precoAtual: roundMoney(group.precoAtual),
-      precoSugerido: roundMoney(group.precoSugerido),
+      precoAtual,
+      precoSugerido,
       itens: group.itens,
       variacao: group.variacao,
       dataInicioPromocao: dataInicio,
       dataFimPromocao: dataFim,
-      precoPromocao,
+      promocao,
+      precoPromocao: promocao ? precoSugerido : null,
     };
   });
 
@@ -171,31 +185,39 @@ const csvEscape = (value: unknown) => {
 export const formatPricePtBr = (value: number) =>
   roundMoney(value).toFixed(2).replace(".", ",");
 
+/** Data ISO (yyyy-mm-dd) no formato brasileiro usado pelo modelo Tray: 31/12/2026 */
+export const formatDateBr = (isoDate: string | null) => {
+  if (!isoDate) return "";
+  const [year, month, day] = isoDate.split("-");
+  return year && month && day ? `${day}/${month}/${year}` : "";
+};
+
 /**
- * Gera o CSV com exatamente as 7 colunas do modelo Tray.
+ * Gera o CSV com exatamente as 6 colunas do modelo Tray, na ordem:
+ * Código do produto (ID); Nome do produto; Data inicial promoção;
+ * Data final promoção; Preço com promoção; Preço de venda em reais.
  * Separador ";" e BOM UTF-8 para o Excel em português abrir os acentos.
- * Quando line.dataInicioPromocao estiver preenchido (exportação com promoção),
- * a coluna "Preço de venda em reais" usa o preço atual (line.precoAtual), mantendo-o
- * intacto. Caso contrário, mantém o comportamento anterior usando precoSugerido.
+ *
+ * Sem promoção: a coluna "Preço de venda em reais" recebe o preço sugerido e
+ * a coluna "Preço com promoção" fica vazia.
+ * Com promoção: a coluna "Preço de venda em reais" mantém o preço original do
+ * Google Merchant e a coluna "Preço com promoção" recebe o preço sugerido.
  */
 export function buildTrayCsv(lines: TrayLine[]): string {
   const header = TRAY_HEADERS.map(csvEscape).join(";");
   const body = lines.map((line) => {
-    // Quando houver dados de promoção (dataInicioPromocao preenchido), usa o
-    // preço atual para manter a coluna "Preço de venda em reais" intacto.
-    const isPromocao = line.dataInicioPromocao != null;
-    const precoVenda = isPromocao ? formatPricePtBr(line.precoAtual) : formatPricePtBr(line.precoSugerido);
-    const precoPromocao = line.precoPromocao != null
-      ? formatPricePtBr(line.precoPromocao)
-      : formatPricePtBr(line.precoSugerido);
+    const precoVenda = line.promocao ? line.precoAtual : line.precoSugerido;
+    const precoPromocao =
+      line.promocao && line.precoPromocao != null
+        ? formatPricePtBr(line.precoPromocao)
+        : "";
     return [
       line.codigo,
-      line.referencia,
       line.nome,
-      line.dataFimPromocao ?? "",
-      line.dataInicioPromocao ?? "",
+      formatDateBr(line.dataInicioPromocao),
+      formatDateBr(line.dataFimPromocao),
       precoPromocao,
-      precoVenda,
+      formatPricePtBr(precoVenda),
     ]
       .map(csvEscape)
       .join(";");

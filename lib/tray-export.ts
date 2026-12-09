@@ -8,6 +8,7 @@ type SelectionResult =
       lines: TrayLine[];
       descontoPct: number;
       naoAumentar: boolean;
+      aplicarPromocao: boolean;
     }
   | {
       ok: false;
@@ -15,10 +16,13 @@ type SelectionResult =
       message: string;
     };
 
+const isoDate = (value: unknown) =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+
 /**
- * Lê o corpo { ids, descontoPct, naoAumentar } e busca os produtos
- * selecionados no cache do Merchant. O CSV/XLSX é sempre gerado no servidor
- * para não confiar em preços enviados pelo navegador.
+ * Lê o corpo { ids, descontoPct, naoAumentar, aplicarPromocao, datas } e busca
+ * os produtos selecionados no cache do Merchant. O CSV/XLSX é sempre gerado no
+ * servidor para não confiar em preços enviados pelo navegador.
  */
 export async function loadSelection(req: Request): Promise<SelectionResult> {
   let body: unknown;
@@ -28,7 +32,14 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
     return { ok: false, status: 400, message: "Corpo da requisição inválido." };
   }
 
-  const data = body as { ids?: unknown; descontoPct?: unknown; naoAumentar?: unknown };
+  const data = body as {
+    ids?: unknown;
+    descontoPct?: unknown;
+    naoAumentar?: unknown;
+    aplicarPromocao?: unknown;
+    dataPromocaoInicio?: unknown;
+    dataPromocaoFim?: unknown;
+  };
   const ids = Array.isArray(data.ids)
     ? Array.from(new Set(data.ids.filter((id): id is string => typeof id === "string" && id.length > 0)))
     : [];
@@ -45,6 +56,26 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
     return { ok: false, status: 400, message: "Percentual de desconto inválido." };
   }
   const naoAumentar = data.naoAumentar === true;
+  const aplicarPromocao = data.aplicarPromocao === true;
+  const dataInicioPromocao = isoDate(data.dataPromocaoInicio);
+  const dataFimPromocao = isoDate(data.dataPromocaoFim);
+
+  if (aplicarPromocao) {
+    if (!dataInicioPromocao || !dataFimPromocao) {
+      return {
+        ok: false,
+        status: 400,
+        message: "Informe a data inicial e a data final da promoção.",
+      };
+    }
+    if (dataFimPromocao < dataInicioPromocao) {
+      return {
+        ok: false,
+        status: 400,
+        message: "A data final da promoção deve ser posterior à data inicial.",
+      };
+    }
+  }
 
   let rows: Row[];
   try {
@@ -75,7 +106,12 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
     };
   }
 
-  const lines = buildTrayLines(selected, descontoPct, { naoAumentar });
+  const lines = buildTrayLines(selected, descontoPct, {
+    naoAumentar,
+    promocao: aplicarPromocao,
+    dataInicioPromocao: dataInicioPromocao ?? undefined,
+    dataFimPromocao: dataFimPromocao ?? undefined,
+  });
   if (lines.length === 0) {
     return {
       ok: false,
@@ -84,7 +120,14 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
     };
   }
 
-  return { ok: true, rows: selected, lines, descontoPct, naoAumentar };
+  return {
+    ok: true,
+    rows: selected,
+    lines,
+    descontoPct,
+    naoAumentar,
+    aplicarPromocao,
+  };
 }
 
 export function exportFileName(extension: "csv" | "xlsx") {

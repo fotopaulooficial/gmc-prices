@@ -505,6 +505,99 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Ações do cabeçalho do painel (selecionar todos / selecionar página). */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.headerActions .ghost {
+  padding: 0 10px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.headerActions .ghost:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.headerActions .ghost:disabled,
+.headerActions .secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Rodapé do painel: contagem de registros + navegação de páginas. */
+.panelFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--raised);
+}
+
+.pageInfo {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.paginationButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.paginationButton:hover:not(:disabled) {
+  border-color: #9aa0a6;
+}
+
+.paginationButton:active:not(:disabled) {
+  background: #f0f2f4;
+}
+
+.paginationButton:disabled {
+  border-color: var(--border);
+  background: var(--raised);
+  color: #b5b9bd;
+  cursor: not-allowed;
+}
+
+.paginationStatus {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.paginationStatus strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .tableScroll {
   overflow-x: auto;
 }
@@ -941,6 +1034,21 @@
 
   .panelHeader {
     align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .headerActions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .panelFooter {
+    justify-content: center;
+  }
+
+  .pagination {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .colMarca,
