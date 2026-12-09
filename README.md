@@ -8,23 +8,32 @@ exportação no modelo de importação da Tray.
 
 1. Defina o **desconto sobre a referência** (o preço sugerido é
    `referência − desconto`).
-2. Filtre e marque os produtos que deseja atualizar.
-3. Clique em **Aprovar seleção**, confira o resumo e gere o arquivo.
-4. Importe o arquivo na Tray em **Produtos → Importar produtos do Excel**,
+2. Opcionalmente, marque **Aplicar como promoção** e informe as datas
+   inicial/final: nesse caso o preço original do Google é mantido na coluna de
+   venda e o preço sugerido vai na coluna de promoção.
+3. Filtre e marque os produtos que deseja atualizar.
+4. Clique em **Aprovar seleção**, confira o resumo e gere o arquivo.
+5. Importe o arquivo na Tray em **Produtos → Importar produtos do Excel**,
    usando o modelo `modelo.xlsx`.
 
-O botão principal gera um **CSV** com exatamente as 7 colunas do modelo
-`app/csv-template/modelo.xlsx`. Como o importador da Tray aceita Excel
-(XLS/XLSX), a aprovação também oferece o download da mesma planilha em
+O botão principal gera um **CSV** com as 6 colunas do modelo
+`app/csv-template/modelo.xlsx`, na ordem definida pelo usuário: **Código do
+produto (ID), Nome do produto, Data inicial promoção, Data final promoção,
+Preço com promoção, Preço de venda em reais**. Como o importador da Tray aceita
+Excel (XLS/XLSX), a aprovação também oferece o download da mesma planilha em
 **.xlsx**.
 
 Observações do arquivo gerado:
 
-- A coluna **Referência (código fornecedor)** fica vazia porque o relatório do
-  Google Merchant não traz esse código. No importador da Tray, confirme que a
-  identificação dos produtos é feita pelo **Código do produto (ID)**.
-- As colunas de promoção ficam vazias; a exportação altera apenas o preço de
-  venda.
+- A identificação dos produtos é feita pelo **Código do produto (ID)**; a
+  coluna **Referência (código fornecedor)** não é exportada.
+- Sem promoção, a coluna **Preço de venda em reais** (F) recebe o preço
+  sugerido e a coluna **Preço com promoção** (E) fica vazia.
+- Com **Aplicar como promoção** marcado (e as datas inicial/final informadas),
+  a coluna **Preço de venda em reais** (F) mantém o **preço original do Google
+  Merchant** e a coluna **Preço com promoção** (E) recebe o **preço sugerido**.
+  A promoção só é gravada nos produtos em que o preço sugerido é menor que o
+  preço atual; nos demais, o preço sugerido vai em F e E fica vazia.
 - Ofertas de variação (`pt~BR~667-365`) são agrupadas pelo código do produto
   pai (`667`). Quando mais de uma variação do mesmo produto é selecionada, vale
   o menor preço sugerido do grupo.

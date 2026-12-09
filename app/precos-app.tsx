@@ -88,11 +88,17 @@ export default function PrecosApp({ rows, erro }: Props) {
 
   const [aplicarPromocao, setAplicarPromocao] = useState(false);
 
-  const [dataPromocaoInicio, setDataPromocaoInicio] = useState<Date | null>(
-    null,
-  );
+  const [dataPromocaoInicio, setDataPromocaoInicio] = useState("");
 
-  const [dataPromocaoFim, setDataPromocaoFim] = useState<Date | null>(null);
+  const [dataPromocaoFim, setDataPromocaoFim] = useState("");
+
+  // Hoje no fuso local, usado como mínimo dos campos de data.
+  const hoje = useMemo(() => {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${now.getFullYear()}-${month}-${day}`;
+  }, []);
 
   // PAGINAÇÃO ESTADO
 
@@ -163,9 +169,22 @@ export default function PrecosApp({ rows, erro }: Props) {
   );
 
   const trayLines = useMemo(
-    () => buildTrayLines(selectedRows, desconto, { naoAumentar }),
+    () =>
+      buildTrayLines(selectedRows, desconto, {
+        naoAumentar,
+        promocao: aplicarPromocao,
+        dataInicioPromocao: aplicarPromocao ? dataPromocaoInicio : undefined,
+        dataFimPromocao: aplicarPromocao ? dataPromocaoFim : undefined,
+      }),
 
-    [selectedRows, desconto, naoAumentar],
+    [
+      selectedRows,
+      desconto,
+      naoAumentar,
+      aplicarPromocao,
+      dataPromocaoInicio,
+      dataPromocaoFim,
+    ],
   );
 
   // Filtros aplicados sobre o catálogo ordenado (total)
@@ -252,6 +271,16 @@ export default function PrecosApp({ rows, erro }: Props) {
     selectableVisible.length > 0 &&
     selectableVisible.every((row) => selected.has(row.id));
 
+  // Seleção do catálogo inteiro (respeitando os filtros atuais).
+  const selectableFiltered = useMemo(
+    () => filtrados.filter(isSelectable),
+    [filtrados],
+  );
+
+  const allFilteredSelected =
+    selectableFiltered.length > 0 &&
+    selectableFiltered.every((row) => selected.has(row.id));
+
   const totalAtual = trayLines.reduce((sum, line) => sum + line.precoAtual, 0);
 
   const totalNovo = trayLines.reduce(
@@ -260,6 +289,8 @@ export default function PrecosApp({ rows, erro }: Props) {
   );
 
   const variacaoTotal = roundMoney(totalNovo - totalAtual);
+
+  const linhasComPromocao = trayLines.filter((line) => line.promocao).length;
 
   const aumentos = trayLines.filter(
     (line) => line.precoSugerido > line.precoAtual,
@@ -350,8 +381,43 @@ export default function PrecosApp({ rows, erro }: Props) {
     });
   }
 
+  /** Marca (ou desmarca) todos os produtos que passam pelos filtros, em todas as páginas. */
+  function toggleAllFiltered() {
+    setSelected((current) => {
+      const next = new Set(current);
+
+      if (allFilteredSelected) {
+        for (const row of selectableFiltered) next.delete(row.id);
+      } else {
+        for (const row of selectableFiltered) next.add(row.id);
+      }
+
+      return next;
+    });
+  }
+
+  function validarPromocao() {
+    if (!aplicarPromocao) return true;
+
+    if (!dataPromocaoInicio || !dataPromocaoFim) {
+      setErroDownload("Informe a data inicial e a data final da promoção.");
+      return false;
+    }
+
+    if (dataPromocaoFim < dataPromocaoInicio) {
+      setErroDownload(
+        "A data final da promoção deve ser posterior à data inicial.",
+      );
+      return false;
+    }
+
+    return true;
+  }
+
   function baixarCsv() {
     if (trayLines.length === 0) return;
+
+    if (!validarPromocao()) return;
 
     // Gerado no navegador para o download começar imediatamente, sem depender
 
@@ -381,6 +447,8 @@ export default function PrecosApp({ rows, erro }: Props) {
   async function baixarXlsx() {
     if (selectedRows.length === 0) return;
 
+    if (!validarPromocao()) return;
+
     setBaixandoXlsx(true);
 
     setErroDownload("");
@@ -403,6 +471,12 @@ export default function PrecosApp({ rows, erro }: Props) {
           descontoPct: desconto,
 
           naoAumentar,
+
+          aplicarPromocao,
+
+          dataPromocaoInicio: aplicarPromocao ? dataPromocaoInicio : null,
+
+          dataPromocaoFim: aplicarPromocao ? dataPromocaoFim : null,
         }),
       });
 
@@ -623,19 +697,11 @@ export default function PrecosApp({ rows, erro }: Props) {
                       <input
                         id="data-inicio"
                         type="date"
-                        value={
-                          dataPromocaoInicio
-                            ? dataPromocaoInicio.toISOString().split("T")[0]
-                            : ""
-                        }
+                        value={dataPromocaoInicio}
                         onChange={(event) =>
-                          setDataPromocaoInicio(
-                            event.target.value
-                              ? new Date(event.target.value)
-                              : null,
-                          )
+                          setDataPromocaoInicio(event.target.value)
                         }
-                        min={new Date().toISOString().split("T")[0]}
+                        min={hoje}
                         required={false}
                       />
                     </div>
@@ -648,19 +714,11 @@ export default function PrecosApp({ rows, erro }: Props) {
                       <input
                         id="data-fim"
                         type="date"
-                        value={
-                          dataPromocaoFim
-                            ? dataPromocaoFim.toISOString().split("T")[0]
-                            : ""
-                        }
+                        value={dataPromocaoFim}
                         onChange={(event) =>
-                          setDataPromocaoFim(
-                            event.target.value
-                              ? new Date(event.target.value)
-                              : null,
-                          )
+                          setDataPromocaoFim(event.target.value)
                         }
-                        min={new Date().toISOString().split("T")[0]}
+                        min={dataPromocaoInicio || hoje}
                         required={false}
                       />
                     </div>
@@ -789,46 +847,7 @@ export default function PrecosApp({ rows, erro }: Props) {
             </div>
           )}
 
-          {/* Controles de paginação */}
-
-          {filtrados.length > pageSize && (
-            <div
-              className={styles.pagination}
-              aria-label="Navegação de páginas"
-            >
-              <button
-                type="button"
-                className={styles.paginationButton}
-                onClick={() => setPage(page - 1)}
-                aria-label="Página anterior"
-                disabled={page <= 1}
-              >
-                Anterior
-              </button>
-
-              <span>
-                Página {page} de {totalPages}
-              </span>
-
-              <button
-                type="button"
-                className={styles.paginationButton}
-                onClick={() => setPage(page + 1)}
-                aria-label="Próxima página"
-                disabled={page >= totalPages}
-              >
-                Próximo
-              </button>
-            </div>
-          )}
-
-          {/* Contagem de página atual */}
-
-          <span className={styles.pageInfo}>
-            Mostrando {filtrados.length === 0 ? 0 : startIndex + 1}-
-            {Math.min(startIndex + pageSize, filtrados.length)} de{" "}
-            {filtrados.length} produtos
-          </span>
+          {/* Contagem + paginação ficam no rodapé do painel (abaixo da tabela) */}
 
           <section className={styles.panel} aria-label="Produtos">
             <div className={styles.panelHeader}>
@@ -840,14 +859,27 @@ export default function PrecosApp({ rows, erro }: Props) {
                 </div>
               </div>
 
-              <button
-                type="button"
-                className={styles.secondary}
-                onClick={toggleAllVisible}
-                disabled={filtrados.length === 0}
-              >
-                {allVisibleSelected ? "Desmarcar página" : "Selecionar página"}
-              </button>
+              <div className={styles.headerActions}>
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  onClick={toggleAllFiltered}
+                  disabled={selectableFiltered.length === 0}
+                >
+                  {allFilteredSelected
+                    ? "Desmarcar todos"
+                    : "Selecionar todos"}
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.ghost}
+                  onClick={toggleAllVisible}
+                  disabled={filtrados.length === 0}
+                >
+                  {allVisibleSelected ? "Desmarcar página" : "Selecionar página"}
+                </button>
+              </div>
             </div>
 
             <div className={styles.tableScroll}>
@@ -1003,13 +1035,55 @@ export default function PrecosApp({ rows, erro }: Props) {
                 </tbody>
               </table>
             </div>
+
+            <div className={styles.panelFooter}>
+              <span className={styles.pageInfo}>
+                Mostrando {filtrados.length === 0 ? 0 : startIndex + 1}–
+                {Math.min(startIndex + pageSize, filtrados.length)} de{" "}
+                {filtrados.length} produtos
+              </span>
+
+              {filtrados.length > pageSize && (
+                <nav
+                  className={styles.pagination}
+                  aria-label="Navegação de páginas"
+                >
+                  <button
+                    type="button"
+                    className={styles.paginationButton}
+                    onClick={() => setPage(page - 1)}
+                    aria-label="Página anterior"
+                    disabled={page <= 1}
+                  >
+                    ‹ Anterior
+                  </button>
+
+                  <span className={styles.paginationStatus} aria-live="polite">
+                    Página <strong>{page}</strong> de {totalPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    className={styles.paginationButton}
+                    onClick={() => setPage(page + 1)}
+                    aria-label="Próxima página"
+                    disabled={page >= totalPages}
+                  >
+                    Próximo ›
+                  </button>
+                </nav>
+              )}
+            </div>
           </section>
 
           <div className={styles.panelFoot}>
             <span>
-              O CSV segue o modelo <strong>modelo.xlsx</strong> da Tray.
-              Referência do fornecedor e colunas de promoção ficam vazias porque
-              não vêm do relatório do Google.
+              O CSV segue o modelo <strong>modelo.xlsx</strong> da Tray. A
+              referência do fornecedor fica vazia porque não vem do relatório do
+              Google. Com{" "}
+              <strong>Aplicar como promoção</strong>, a coluna “Preço de venda em
+              reais” mantém o preço original do Google Merchant e “Preço com
+              promoção” recebe o preço sugerido.
             </span>
 
             <span>Cache de 10 minutos.</span>
@@ -1137,11 +1211,35 @@ export default function PrecosApp({ rows, erro }: Props) {
               )}
 
               <div className={styles.dialogNote}>
-                O arquivo segue as 7 colunas do modelo{" "}
-                <strong>modelo.xlsx</strong>. As colunas de promoção e a
-                referência do fornecedor vão vazias. Variações são agrupadas
-                pelo código do produto pai e usam o menor preço sugerido do
-                grupo.
+                O arquivo segue as 6 colunas do modelo{" "}
+                <strong>modelo.xlsx</strong>, nesta ordem: Código do produto
+                (ID), Nome do produto, Data inicial promoção, Data final
+                promoção, Preço com promoção e Preço de venda em reais.
+                Variações são agrupadas pelo código do produto pai e usam
+                o menor preço sugerido do grupo.
+                {aplicarPromocao ? (
+                  <>
+                    {" "}
+                    <strong>Promoção ativa:</strong> a coluna "Preço de venda em
+                    reais" mantém o preço original do Google Merchant e a coluna
+                    "Preço com promoção" recebe o preço sugerido
+                    {dataPromocaoInicio && dataPromocaoFim
+                      ? `, válido de ${dataPromocaoInicio
+                          .split("-")
+                          .reverse()
+                          .join("/")} a ${dataPromocaoFim
+                          .split("-")
+                          .reverse()
+                          .join("/")}`
+                      : " (informe as datas inicial e final)"}
+                    .
+                    {linhasComPromocao < trayLines.length
+                      ? ` ${linhasComPromocao} de ${trayLines.length} produtos têm preço sugerido menor que o atual e receberão a promoção; os demais seguem com o preço sugerido na coluna de venda.`
+                      : ""}
+                  </>
+                ) : (
+                  " Sem promoção, a coluna \"Preço de venda em reais\" recebe o preço sugerido e a coluna \"Preço com promoção\" fica vazia."
+                )}
                 {naoAumentar &&
                   " Produtos já abaixo do preço sugerido mantêm o valor atual."}
                 <br />
