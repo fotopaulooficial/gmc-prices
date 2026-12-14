@@ -948,6 +948,374 @@
   padding-top: 16px;
 }
 
+.noticeLink {
+  flex: none;
+  color: #1e5c3a;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.topbarActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.topbarLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.topbarLink:hover {
+  background: #f0f2f4;
+  color: var(--text);
+}
+
+.topbarLinkActive {
+  border-color: var(--control);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pendingBadge {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff1dc;
+  color: #9a5b00;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.backRow {
+  margin-bottom: 12px;
+}
+
+.backLink {
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.backLink:hover {
+  color: var(--text);
+}
+
+.detailCodeRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.detailCodeRow .h1 {
+  margin-bottom: 0;
+}
+
+.detailActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.formRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.formField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.formField .control {
+  width: 100%;
+}
+
+.policyControls .formField {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.policyControls .policyDateRow {
+  flex: 1 1 100%;
+  margin-top: 0;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.statusPendente {
+  background: #fff1dc;
+  color: #9a5b00;
+}
+
+.statusAprovada {
+  background: #e8f6ee;
+  color: var(--positive);
+}
+
+.statusCancelada {
+  background: #f0f2f4;
+  color: var(--muted);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin-bottom: -1px;
+  padding: 0 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tabActive {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tabCount {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f0f2f4;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.dangerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--negative);
+  border-radius: 6px;
+  background: var(--negative);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dangerButton:hover {
+  border-color: #a11c21;
+  background: #a11c21;
+}
+
+.dangerButton:disabled {
+  border-color: #e5a5a7;
+  background: #e5a5a7;
+  cursor: not-allowed;
+}
+
+.tagEdited {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fff1dc;
+  color: #9a5b00;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.offerDetails {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.offerDetails summary {
+  width: max-content;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.offerList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.offerRow {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--raised);
+}
+
+.offerName {
+  color: var(--text);
+}
+
+.offerMeta {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.promoYes {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--positive);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.promoDates {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.ghostSmall {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ghostSmall:hover {
+  background: #f0f2f4;
+  color: var(--text);
+}
+
+.removeButton {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.removeButton:hover {
+  background: #fff0ef;
+  color: var(--negative);
+}
+
+.editInput {
+  width: 104px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+}
+
+.historyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+}
+
+.historyRow:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .detailActions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .detailActions > * {
+    flex: 1 1 auto;
+  }
+
+  .formRow {
+    grid-template-columns: 1fr;
+  }
+
+  .historyRow {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
 @media (max-width: 900px) {
   .policy {
     align-items: flex-start;

@@ -1,3 +1,4 @@
+import { getApprovalCounts } from "@/lib/aprovacoes-store";
 import { getPrecos, type Row } from "@/lib/merchant";
 import PrecosApp from "./precos-app";
 
@@ -16,5 +17,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     erro = e?.response?.data?.error?.message || e?.message || String(e);
   }
 
-  return <PrecosApp rows={rows} erro={erro} />;
+  let pendentes = 0;
+  try {
+    pendentes = (await getApprovalCounts()).PENDENTE;
+  } catch {
+    // A tela de preços continua funcionando mesmo sem banco configurado.
+  }
+
+  return <PrecosApp rows={rows} erro={erro} pendentes={pendentes} />;
 }
