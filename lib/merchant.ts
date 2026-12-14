@@ -34,8 +34,12 @@ const micros = (m?: { amountMicros?: string | number }) =>
 let cache: { at: number; rows: Row[] } | null = null;
 const TTL_MS = 10 * 60 * 1000;
 
-export async function getPrecos(force = false): Promise<Row[]> {
-  if (!force && cache && Date.now() - cache.at < TTL_MS) return cache.rows;
+export async function getPrecosSnapshot(
+  force = false,
+): Promise<{ rows: Row[]; capturedAt: Date }> {
+  if (!force && cache && Date.now() - cache.at < TTL_MS) {
+    return { rows: cache.rows, capturedAt: new Date(cache.at) };
+  }
 
   const merchantId = process.env.MERCHANT_ID;
   if (!merchantId) throw new Error("Defina MERCHANT_ID no .env.local");
@@ -79,5 +83,10 @@ export async function getPrecos(force = false): Promise<Row[]> {
   } while (pageToken);
 
   cache = { at: Date.now(), rows };
-  return rows;
+  return { rows, capturedAt: new Date(cache.at) };
+}
+
+export async function getPrecos(force = false): Promise<Row[]> {
+  const snapshot = await getPrecosSnapshot(force);
+  return snapshot.rows;
 }

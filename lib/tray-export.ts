@@ -1,7 +1,7 @@
-import { getPrecos, type Row } from "@/lib/merchant";
+import { getPrecosSnapshot, type Row } from "@/lib/merchant";
 import { buildTrayLines, clampDiscount, type TrayLine } from "@/lib/tray";
 
-type SelectionResult =
+export type SelectionResult =
   | {
       ok: true;
       rows: Row[];
@@ -9,6 +9,9 @@ type SelectionResult =
       descontoPct: number;
       naoAumentar: boolean;
       aplicarPromocao: boolean;
+      dataInicioPromocao: string | null;
+      dataFimPromocao: string | null;
+      capturedAt: Date;
     }
   | {
       ok: false;
@@ -20,19 +23,12 @@ const isoDate = (value: unknown) =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 
 /**
- * Lê o corpo { ids, descontoPct, naoAumentar, aplicarPromocao, datas } e busca
- * os produtos selecionados no cache do Merchant. O CSV/XLSX é sempre gerado no
- * servidor para não confiar em preços enviados pelo navegador.
+ * Valida os dados de seleção e busca os produtos no cache do Merchant.
+ * O CSV/XLSX é sempre gerado no servidor para não confiar em preços
+ * enviados pelo navegador.
  */
-export async function loadSelection(req: Request): Promise<SelectionResult> {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return { ok: false, status: 400, message: "Corpo da requisição inválido." };
-  }
-
-  const data = body as {
+export async function resolveSelection(body: unknown): Promise<SelectionResult> {
+  const data = (body && typeof body === "object" ? body : {}) as {
     ids?: unknown;
     descontoPct?: unknown;
     naoAumentar?: unknown;
@@ -40,21 +36,37 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
     dataPromocaoInicio?: unknown;
     dataPromocaoFim?: unknown;
   };
+
   const ids = Array.isArray(data.ids)
-    ? Array.from(new Set(data.ids.filter((id): id is string => typeof id === "string" && id.length > 0)))
+    ? Array.from(
+        new Set(
+          data.ids.filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          ),
+        ),
+      )
     : [];
 
   if (ids.length === 0) {
     return { ok: false, status: 400, message: "Selecione ao menos um produto." };
   }
   if (ids.length > 5000) {
-    return { ok: false, status: 400, message: "Selecione no máximo 5000 produtos por exportação." };
+    return {
+      ok: false,
+      status: 400,
+      message: "Selecione no máximo 5000 produtos por exportação.",
+    };
   }
 
   const descontoPct = clampDiscount(Number(data.descontoPct ?? 0));
   if (!Number.isFinite(Number(data.descontoPct ?? 0))) {
-    return { ok: false, status: 400, message: "Percentual de desconto inválido." };
+    return {
+      ok: false,
+      status: 400,
+      message: "Percentual de desconto inválido.",
+    };
   }
+
   const naoAumentar = data.naoAumentar === true;
   const aplicarPromocao = data.aplicarPromocao === true;
   const dataInicioPromocao = isoDate(data.dataPromocaoInicio);
@@ -78,31 +90,41 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
   }
 
   let rows: Row[];
+  let capturedAt: Date;
   try {
-    rows = await getPrecos();
+    const snapshot = await getPrecosSnapshot();
+    rows = snapshot.rows;
+    capturedAt = snapshot.capturedAt;
   } catch (error: any) {
     return {
       ok: false,
       status: 500,
-      message: error?.response?.data?.error?.message || error?.message || "Falha ao buscar os dados do Merchant.",
+      message:
+        error?.response?.data?.error?.message ||
+        error?.message ||
+        "Falha ao buscar os dados do Merchant.",
     };
   }
 
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const selected = ids.map((id) => byId.get(id)).filter((row): row is Row => Boolean(row));
+  const selected = ids
+    .map((id) => byId.get(id))
+    .filter((row): row is Row => Boolean(row));
 
   if (selected.length === 0) {
     return {
       ok: false,
       status: 409,
-      message: "Os produtos selecionados não estão mais disponíveis. Atualize os dados e tente novamente.",
+      message:
+        "Os produtos selecionados não estão mais disponíveis. Atualize os dados e tente novamente.",
     };
   }
   if (selected.length !== ids.length) {
     return {
       ok: false,
       status: 409,
-      message: "Alguns produtos selecionados não estão mais disponíveis. Atualize os dados e tente novamente.",
+      message:
+        "Alguns produtos selecionados não estão mais disponíveis. Atualize os dados e tente novamente.",
     };
   }
 
@@ -112,11 +134,13 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
     dataInicioPromocao: dataInicioPromocao ?? undefined,
     dataFimPromocao: dataFimPromocao ?? undefined,
   });
+
   if (lines.length === 0) {
     return {
       ok: false,
       status: 400,
-      message: "Não foi possível identificar o código Tray dos produtos selecionados.",
+      message:
+        "Não foi possível identificar o código Tray dos produtos selecionados.",
     };
   }
 
@@ -127,12 +151,44 @@ export async function loadSelection(req: Request): Promise<SelectionResult> {
     descontoPct,
     naoAumentar,
     aplicarPromocao,
+    dataInicioPromocao: aplicarPromocao ? dataInicioPromocao : null,
+    dataFimPromocao: aplicarPromocao ? dataFimPromocao : null,
+    capturedAt,
   };
+}
+
+export async function loadSelection(req: Request): Promise<SelectionResult> {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return { ok: false, status: 400, message: "Corpo da requisição inválido." };
+  }
+
+  return resolveSelection(body);
 }
 
 export function exportFileName(extension: "csv" | "xlsx") {
   const date = new Date().toISOString().slice(0, 10);
   return `modelo-tray-${date}.${extension}`;
+}
+
+export function approvalExportFileName(
+  codigo: string,
+  extension: "csv" | "xlsx",
+) {
+  const date = new Date().toISOString().slice(0, 10);
+  return `modelo-tray-${date}-${codigo}.${extension}`;
+}
+
+export function reportFileName(
+  kind: "tray" | "precos",
+  extension: "csv" | "xlsx",
+  codigo?: string,
+) {
+  const date = new Date().toISOString().slice(0, 10);
+  const suffix = codigo ? `-${codigo}` : "";
+  return `relatorio-${kind}-${date}${suffix}.${extension}`;
 }
 
 export function textError(message: string, status: number) {

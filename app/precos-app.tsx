@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import ReportDialog from "@/app/components/report-dialog";
+import TopBar from "@/app/components/topbar";
+import { downloadResponse } from "@/lib/download";
 import type { Row } from "@/lib/merchant";
 
 import {
-  buildTrayCsv,
   buildTrayLines,
   isVariationOffer,
   offerIdToTrayId,
@@ -39,31 +42,15 @@ const signedBrl = (value: number) => {
 
 const isSelectable = (row: Row) => row.referencia != null && row.referencia > 0;
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement("a");
-
-  link.href = url;
-
-  link.download = filename;
-
-  document.body.appendChild(link);
-
-  link.click();
-
-  link.remove();
-
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
 type Props = {
   rows: Row[];
 
   erro: string;
+
+  pendentes: number;
 };
 
-export default function PrecosApp({ rows, erro }: Props) {
+export default function PrecosApp({ rows, erro, pendentes }: Props) {
   const [q, setQ] = useState("");
 
   const [marca, setMarca] = useState("");
@@ -80,11 +67,24 @@ export default function PrecosApp({ rows, erro }: Props) {
 
   const [confirming, setConfirming] = useState(false);
 
-  const [baixandoXlsx, setBaixandoXlsx] = useState(false);
-
   const [sucesso, setSucesso] = useState("");
 
   const [erroDownload, setErroDownload] = useState("");
+
+  const [enviandoAprovacao, setEnviandoAprovacao] = useState(false);
+
+  const [pendingCount, setPendingCount] = useState(pendentes);
+
+  const [listaCriada, setListaCriada] = useState<{
+    id: string;
+    codigo: string;
+  } | null>(null);
+
+  const [relatorioAberto, setRelatorioAberto] = useState(false);
+
+  const [relatorioBusy, setRelatorioBusy] = useState(false);
+
+  const [relatorioErro, setRelatorioErro] = useState("");
 
   const [aplicarPromocao, setAplicarPromocao] = useState(false);
 
@@ -414,141 +414,112 @@ export default function PrecosApp({ rows, erro }: Props) {
     return true;
   }
 
-  function baixarCsv() {
-    if (trayLines.length === 0) return;
+  async function criarAprovacao() {
+    if (selectedRows.length === 0 || enviandoAprovacao) return;
 
     if (!validarPromocao()) return;
 
-    // Gerado no navegador para o download começar imediatamente, sem depender
-
-    // de uma requisição assíncrona. As linhas são as mesmas revisadas na tela.
-
-    const csv = buildTrayCsv(trayLines);
-
-    const date = new Date().toISOString().slice(0, 10);
-
-    downloadBlob(
-      new Blob([csv], { type: "text/csv; charset=utf-8" }),
-
-      `modelo-tray-${date}.csv`,
-    );
-
+    setEnviandoAprovacao(true);
     setErroDownload("");
-
-    setSucesso(
-      `${trayLines.length} ${
-        trayLines.length === 1 ? "produto exportado" : "produtos exportados"
-      } em CSV com o modelo Tray.`,
-    );
-
-    setConfirming(false);
-  }
-
-  async function baixarXlsx() {
-    if (selectedRows.length === 0) return;
-
-    if (!validarPromocao()) return;
-
-    setBaixandoXlsx(true);
-
-    setErroDownload("");
+    setListaCriada(null);
 
     try {
-      // Usa a origem sem credenciais embutidas na URL (necessário quando a página
-
-      // é aberta via http\://usuário:senha@host pelo Basic Auth).
-
-      const requestUrl = new URL("/api/precos.xlsx", window.location.origin);
-
-      const response = await fetch(requestUrl, {
-        method: "POST",
-
-        headers: { "Content-Type": "application/json" },
-
-        body: JSON.stringify({
-          ids: selectedRows.map((row) => row.id),
-
-          descontoPct: desconto,
-
-          naoAumentar,
-
-          aplicarPromocao,
-
-          dataPromocaoInicio: aplicarPromocao ? dataPromocaoInicio : null,
-
-          dataPromocaoFim: aplicarPromocao ? dataPromocaoFim : null,
-        }),
-      });
-
-      if (!response.ok) {
-        const contentType = response.headers.get("content-type") ?? "";
-
-        const message = await response.text();
-
-        throw new Error(
-          contentType.includes("text/plain")
-            ? message
-            : "Não foi possível gerar o arquivo. Atualize os dados e tente novamente.",
-        );
-      }
-
-      const blob = await response.blob();
-
-      const disposition = response.headers.get("content-disposition") ?? "";
-
-      const match = disposition.match(/filename="([^"]+)"/i);
-
-      const filename =
-        match?.[1] ??
-        `modelo-tray-${new Date().toISOString().slice(0, 10)}.xlsx`;
-
-      downloadBlob(blob, filename);
-
-      setSucesso(
-        `${trayLines.length} ${
-          trayLines.length === 1 ? "produto exportado" : "produtos exportados"
-        } em XLSX com o modelo Tray.`,
+      const response = await fetch(
+        new URL("/api/aprovacoes", window.location.origin),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ids: selectedRows.map((row) => row.id),
+            descontoPct: desconto,
+            naoAumentar,
+            aplicarPromocao,
+            dataPromocaoInicio: aplicarPromocao ? dataPromocaoInicio : null,
+            dataPromocaoFim: aplicarPromocao ? dataPromocaoFim : null,
+          }),
+        },
       );
 
+      if (!response.ok) {
+        const text = await response.text();
+        let message = text;
+        try {
+          const parsed = JSON.parse(text);
+          message = parsed.error ?? text;
+        } catch {
+          // mantém texto original
+        }
+        throw new Error(message || "Não foi possível salvar a lista.");
+      }
+
+      const created = (await response.json()) as {
+        id: string;
+        codigo: string;
+      };
+
+      setListaCriada({ id: created.id, codigo: created.codigo });
+      setSucesso(`${created.codigo} criada e aguardando aprovação.`);
+      setPendingCount((current) => current + 1);
+      setSelected(new Set());
       setConfirming(false);
     } catch (error: any) {
-      setErroDownload(error?.message || "Não foi possível gerar o arquivo.");
+      setErroDownload(error?.message || "Não foi possível salvar a lista.");
     } finally {
-      setBaixandoXlsx(false);
+      setEnviandoAprovacao(false);
+    }
+  }
+
+  async function baixarRelatorio(
+    tipo: "tray" | "precos",
+    formato: "csv" | "xlsx",
+  ) {
+    if (selectedRows.length === 0) return;
+
+    if (!validarPromocao()) {
+      setRelatorioErro(
+        "Informe as datas da promoção para gerar o relatório com a política atual.",
+      );
+      return;
+    }
+
+    setRelatorioBusy(true);
+    setRelatorioErro("");
+    setListaCriada(null);
+
+    try {
+      const response = await fetch(
+        new URL("/api/relatorios", window.location.origin),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tipo,
+            formato,
+            ids: selectedRows.map((row) => row.id),
+            descontoPct: desconto,
+            naoAumentar,
+            aplicarPromocao,
+            dataPromocaoInicio: aplicarPromocao ? dataPromocaoInicio : null,
+            dataPromocaoFim: aplicarPromocao ? dataPromocaoFim : null,
+          }),
+        },
+      );
+
+      await downloadResponse(response, `relatorio-${tipo}.${formato}`);
+      setRelatorioAberto(false);
+      setSucesso("Relatório gerado.");
+    } catch (error: any) {
+      setRelatorioErro(
+        error?.message || "Não foi possível gerar o relatório.",
+      );
+    } finally {
+      setRelatorioBusy(false);
     }
   }
 
   return (
     <main className={styles.page}>
-      <header className={styles.topbar}>
-        <div className={styles.brand}>
-          <svg
-            className={styles.mark}
-            viewBox="0 0 32 32"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <circle cx="9" cy="18" r="4.2" />
-
-            <circle cx="23" cy="18" r="4.2" />
-
-            <path d="M13.2 18h5.6M4.8 16.2 8 10h3.4l2.8 5.2M27.2 16.2 24 10h-3.4l-2.8 5.2" />
-          </svg>
-
-          <div>
-            <div className={styles.brandName}>Óticas Foto Paulo</div>
-
-            <div className={styles.brandScope}>Catálogo · Google Merchant</div>
-          </div>
-        </div>
-
-        <a className={styles.refresh} href="/?atualizar=1">
-          Atualizar dados
-        </a>
-      </header>
+      <TopBar pending={pendingCount} active="precos" />
 
       <div className={styles.titleRow}>
         <div>
@@ -793,10 +764,22 @@ export default function PrecosApp({ rows, erro }: Props) {
             <div className={styles.notice} role="status" aria-live="polite">
               <span>{sucesso}</span>
 
+              {listaCriada && (
+                <Link
+                  className={styles.noticeLink}
+                  href={`/aprovacoes/${listaCriada.id}`}
+                >
+                  Abrir {listaCriada.codigo}
+                </Link>
+              )}
+
               <button
                 type="button"
                 className={styles.noticeClose}
-                onClick={() => setSucesso("")}
+                onClick={() => {
+                  setSucesso("");
+                  setListaCriada(null);
+                }}
                 aria-label="Fechar aviso"
               >
                 ×
@@ -837,11 +820,26 @@ export default function PrecosApp({ rows, erro }: Props) {
 
                 <button
                   type="button"
-                  className={styles.primary}
-                  onClick={() => setConfirming(true)}
+                  className={styles.secondary}
+                  onClick={() => {
+                    setRelatorioErro("");
+                    setRelatorioAberto(true);
+                  }}
                   disabled={trayLines.length === 0}
                 >
-                  Aprovar seleção
+                  Baixar relatório
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.primary}
+                  onClick={() => {
+                    setErroDownload("");
+                    setConfirming(true);
+                  }}
+                  disabled={trayLines.length === 0}
+                >
+                  Enviar para aprovação
                 </button>
               </div>
             </div>
@@ -1107,16 +1105,17 @@ export default function PrecosApp({ rows, erro }: Props) {
             <div className={styles.dialogHeader}>
               <div>
                 <h2 id="confirmar-titulo" className={styles.dialogTitle}>
-                  Aprovar atualização de preços
+                  Enviar seleção para aprovação
                 </h2>
 
                 <p className={styles.dialogLede}>
                   {trayLines.length}{" "}
                   {trayLines.length === 1
-                    ? "produto pronto"
-                    : "produtos prontos"}{" "}
-                  para exportar com a política de{" "}
-                  {desconto.toLocaleString("pt-BR")}% sobre a referência.
+                    ? "produto será salvo"
+                    : "produtos serão salvos"}{" "}
+                  como uma lista aguardando aprovação, com a política de{" "}
+                  {desconto.toLocaleString("pt-BR")}% sobre a referência. O
+                  arquivo oficial da Tray só é liberado depois da aprovação.
                 </p>
               </div>
 
@@ -1211,12 +1210,11 @@ export default function PrecosApp({ rows, erro }: Props) {
               )}
 
               <div className={styles.dialogNote}>
-                O arquivo segue as 6 colunas do modelo{" "}
-                <strong>modelo.xlsx</strong>, nesta ordem: Código do produto
-                (ID), Nome do produto, Data inicial promoção, Data final
-                promoção, Preço com promoção e Preço de venda em reais.
-                Variações são agrupadas pelo código do produto pai e usam
-                o menor preço sugerido do grupo.
+                A lista salva guarda preço atual, preço de referência, preço
+                sugerido e desconto de cada produto, agrupando variações pelo
+                código do produto pai. Você poderá revisar, editar e aprovar a
+                lista na tela <strong>Aprovações</strong>. O download do arquivo
+                oficial só fica disponível depois da aprovação.
                 {aplicarPromocao ? (
                   <>
                     {" "}
@@ -1242,11 +1240,6 @@ export default function PrecosApp({ rows, erro }: Props) {
                 )}
                 {naoAumentar &&
                   " Produtos já abaixo do preço sugerido mantêm o valor atual."}
-                <br />
-                Confirme no importador da Tray que a identificação é feita pelo{" "}
-                <strong>Código do produto (ID)</strong>. A Tray importa Excel
-                (XLS/XLSX); se o seu modelo estiver nesse formato, baixe a
-                planilha .xlsx.
               </div>
 
               {erroDownload && (
@@ -1260,34 +1253,36 @@ export default function PrecosApp({ rows, erro }: Props) {
                   type="button"
                   className={styles.secondary}
                   onClick={() => setConfirming(false)}
-                  disabled={baixandoXlsx}
+                  disabled={enviandoAprovacao}
                 >
                   Voltar
-                </button>
-
-                <button
-                  type="button"
-                  className={styles.secondary}
-                  onClick={baixarXlsx}
-                  disabled={baixandoXlsx}
-                >
-                  {baixandoXlsx ? "Gerando..." : "Baixar .xlsx"}
                 </button>
 
                 <button
                   ref={confirmRef}
                   type="button"
                   className={styles.primary}
-                  onClick={baixarCsv}
-                  disabled={baixandoXlsx || trayLines.length === 0}
+                  onClick={criarAprovacao}
+                  disabled={enviandoAprovacao || trayLines.length === 0}
                 >
-                  Confirmar e baixar CSV
+                  {enviandoAprovacao
+                    ? "Salvando..."
+                    : "Salvar e aguardar aprovação"}
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
+      <ReportDialog
+        open={relatorioAberto}
+        busy={relatorioBusy}
+        error={relatorioErro}
+        onClose={() => {
+          if (!relatorioBusy) setRelatorioAberto(false);
+        }}
+        onDownload={baixarRelatorio}
+      />
     </main>
   );
 }

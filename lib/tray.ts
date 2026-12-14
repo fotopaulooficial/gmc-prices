@@ -70,14 +70,14 @@ export const isVariationOffer = (offerId: string): boolean => {
 };
 
 /** Remove o sufixo de variação para não renomear o produto pai. */
-const productTitle = (row: Row) => {
+export const productTitle = (row: Row) => {
   if (!isVariationOffer(row.id)) return row.titulo;
   const index = row.titulo.lastIndexOf(" - ");
   return index > 0 ? row.titulo.slice(0, index).trim() : row.titulo;
 };
 
 /** Maior prefixo comum, usado quando mais de uma variação cai no mesmo produto. */
-const commonTitle = (titles: string[]) => {
+export const commonTitle = (titles: string[]) => {
   if (titles.length === 1) return titles[0];
   let prefix = titles[0] ?? "";
   for (const title of titles.slice(1)) {
@@ -89,32 +89,47 @@ const commonTitle = (titles: string[]) => {
   return trimmed.length >= 3 ? trimmed : titles[0] ?? "";
 };
 
+export type GroupOffer = {
+  googleId: string;
+  titulo: string;
+  marca: string;
+  preco: number | null;
+  referencia: number | null;
+  diferencaPct: number | null;
+  precoSugerido: number;
+  variacao: boolean;
+};
+
+export type TrayGroup = {
+  codigo: string;
+  titles: string[];
+  precoAtual: number;
+  precoSugerido: number;
+  itens: number;
+  variacao: boolean;
+  /** Referência da oferta que determinou o menor preço sugerido do grupo. */
+  referencia: number | null;
+  ofertas: GroupOffer[];
+};
+
+export type PriceOptions = {
+  naoAumentar?: boolean;
+  promocao?: boolean;
+  dataInicioPromocao?: string;
+  dataFimPromocao?: string;
+};
+
 /**
- * Monta as linhas do modelo Tray a partir das ofertas do Merchant.
- * Variações do mesmo produto são agrupadas em uma única linha, usando o
- * menor preço sugerido do grupo (o preço da Tray acompanha a variação mais barata).
+ * Agrupa as ofertas do Merchant pelo código do produto na Tray.
+ * É a base compartilhada entre o arquivo oficial e a tela de aprovação.
  */
-export function buildTrayLines(
+export function groupRows(
   rows: Row[],
   discountPct: number,
-  options: {
-    naoAumentar?: boolean;
-    promocao?: boolean;
-    dataInicioPromocao?: string;
-    dataFimPromocao?: string;
-  } = {}
-): TrayLine[] {
+  options: PriceOptions = {}
+): TrayGroup[] {
   const pct = clampDiscount(discountPct);
-  const groups = new Map<
-    string,
-    {
-      titles: string[];
-      precoAtual: number;
-      precoSugerido: number;
-      itens: number;
-      variacao: boolean;
-    }
-  >();
+  const groups = new Map<string, TrayGroup>();
 
   for (const row of rows) {
     const codigo = offerIdToTrayId(row.id);
@@ -127,9 +142,21 @@ export function buildTrayLines(
         : precoAtual;
     // Proteção opcional: nunca sobe o preço de quem já está abaixo do sugerido.
     const precoSugerido =
-      options.naoAumentar && row.preco != null ? Math.min(precoAtual, calculado) : calculado;
+      options.naoAumentar && row.preco != null
+        ? Math.min(precoAtual, calculado)
+        : calculado;
     const title = productTitle(row);
     const variacao = isVariationOffer(row.id);
+    const offer: GroupOffer = {
+      googleId: row.id,
+      titulo: row.titulo,
+      marca: row.marca,
+      preco: row.preco,
+      referencia: row.referencia,
+      diferencaPct: row.diferencaPct,
+      precoSugerido: roundMoney(precoSugerido),
+      variacao,
+    };
     const current = groups.get(codigo);
 
     if (current) {
@@ -137,30 +164,69 @@ export function buildTrayLines(
       current.precoAtual = Math.min(current.precoAtual, precoAtual);
       current.precoSugerido = Math.min(current.precoSugerido, precoSugerido);
       current.itens += 1;
-      current.variacao = true;
+      current.variacao = current.variacao || variacao;
+      current.ofertas.push(offer);
     } else {
       groups.set(codigo, {
+        codigo,
         titles: [title],
         precoAtual,
         precoSugerido,
         itens: 1,
         variacao,
+        referencia: null,
+        ofertas: [offer],
       });
     }
   }
 
-  const result = Array.from(groups.entries()).map(([codigo, group]) => {
+  return Array.from(groups.values()).map((group) => {
+    const bestOffer = group.ofertas.reduce<GroupOffer | null>((best, offer) => {
+      if (!best) return offer;
+      if (offer.precoSugerido !== best.precoSugerido) {
+        return offer.precoSugerido < best.precoSugerido ? offer : best;
+      }
+      const offerPreco = offer.preco ?? 0;
+      const bestPreco = best.preco ?? 0;
+      if (offerPreco !== bestPreco) return offerPreco < bestPreco ? offer : best;
+      return offer.googleId.localeCompare(best.googleId) < 0 ? offer : best;
+    }, null);
+
+    return {
+      ...group,
+      precoSugerido: roundMoney(group.precoSugerido),
+      precoAtual: roundMoney(group.precoAtual),
+      referencia:
+        bestOffer?.referencia != null && bestOffer.referencia > 0
+          ? bestOffer.referencia
+          : null,
+    };
+  });
+}
+
+/**
+ * Monta as linhas do modelo Tray a partir das ofertas do Merchant.
+ * Variações do mesmo produto são agrupadas em uma única linha, usando o
+ * menor preço sugerido do grupo (o preço da Tray acompanha a variação mais barata).
+ */
+export function buildTrayLines(
+  rows: Row[],
+  discountPct: number,
+  options: PriceOptions = {}
+): TrayLine[] {
+  const groups = groupRows(rows, discountPct, options);
+
+  return groups.map((group) => {
     const precoSugerido = roundMoney(group.precoSugerido);
     const precoAtual = roundMoney(group.precoAtual);
     // Só gera promoção quando o preço sugerido é realmente menor que o preço
     // de venda atual; caso contrário a Tray recusaria a promoção.
-    const promocao =
-      options.promocao === true && precoSugerido < precoAtual;
+    const promocao = options.promocao === true && precoSugerido < precoAtual;
     const dataInicio = promocao ? options.dataInicioPromocao ?? null : null;
     const dataFim = promocao ? options.dataFimPromocao ?? null : null;
 
     return {
-      codigo,
+      codigo: group.codigo,
       nome: commonTitle(group.titles),
       precoAtual,
       precoSugerido,
@@ -172,8 +238,6 @@ export function buildTrayLines(
       precoPromocao: promocao ? precoSugerido : null,
     };
   });
-
-  return result;
 };
 
 const csvEscape = (value: unknown) => {
